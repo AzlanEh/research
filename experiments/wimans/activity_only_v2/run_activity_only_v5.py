@@ -173,6 +173,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run WiMANS activity-only v5 experiment (Subcarrier + Doppler)")
     parser.add_argument("--pilot", type=int, default=None, help="Balanced samples per class (e.g. 2 or 5)")
     parser.add_argument("--full", action="store_true", help="Load full 693-sample V5 features")
+    parser.add_argument("--resume", action="store_true", help="Resume from existing ok predictions in activity_results.jsonl")
     parser.add_argument("--dry-run", action="store_true", help="Build prompts without network calls")
     parser.add_argument("--max-attempts", type=int, default=DEFAULT_MAX_ATTEMPTS)
     args = parser.parse_args()
@@ -182,12 +183,24 @@ def main() -> None:
     sample_ids = select_samples(ground_truth, pilot_per_class=args.pilot)
     features = load_features(set(sample_ids), use_full=args.full)
 
+    existing_ok: dict[str, dict[str, Any]] = {}
+    if args.resume and RESULTS_PATH.exists():
+        for row in load_jsonl(RESULTS_PATH):
+            sid = row.get("sample_id")
+            if sid and row.get("parse_status") == "ok":
+                existing_ok[sid] = row
+
+    remaining_ids = [sid for sid in sample_ids if sid not in existing_ok]
+
     print(f"Loaded {len(sample_ids)} target samples for inference.")
+    if args.resume:
+        print(f"Resume mode: {len(existing_ok)} already completed [ok], {len(remaining_ids)} remaining.")
     if args.dry_run:
         print(config_summary())
-        sample_prompt = build_activity_only_prompt_v5(features[sample_ids[0]])
+        target_sid = remaining_ids[0] if remaining_ids else sample_ids[0]
+        sample_prompt = build_activity_only_prompt_v5(features[target_sid])
         total_chars = sum(len(m["content"]) for m in sample_prompt)
-        print(f"Sample {sample_ids[0]} prompt built ({total_chars} chars, ~{total_chars // 4} tokens).")
+        print(f"Sample {target_sid} prompt built ({total_chars} chars, ~{total_chars // 4} tokens).")
         return
 
     cfg = config_summary()
@@ -197,19 +210,40 @@ def main() -> None:
 
     print(f"Starting inference with model: {cfg['model']} at {cfg['api_base_url']}")
     print(f"Prompt version: {prompt_version_activity_v5()}")
-    results: list[dict[str, Any]] = []
 
+    if not args.resume and RESULTS_PATH.exists() and RESULTS_PATH.stat().st_size > 0:
+        backup_path = RESULTS_DIR / f"activity_results.bak.{int(time.time())}.jsonl"
+        RESULTS_PATH.rename(backup_path)
+        print(f"Backed up existing results to {backup_path}")
+
+    results_by_id: dict[str, dict[str, Any]] = dict(existing_ok)
     with RESULTS_PATH.open("w", encoding="utf-8") as out_f:
+        for sid in sample_ids:
+            if sid in existing_ok:
+                append_jsonl(out_f, existing_ok[sid])
+
+        consecutive_errors = 0
         for idx, sid in enumerate(sample_ids, 1):
+            if sid in existing_ok:
+                continue
             true_act = ground_truth[sid]["activity"]
             print(f"[{idx}/{len(sample_ids)}] Classifying {sid} (True: {true_act})...", end="", flush=True)
             res = classify_record(features[sid], max_attempts=args.max_attempts)
             entry = {"sample_id": sid, "ground_truth_activity": true_act, **res}
-            results.append(entry)
+            results_by_id[sid] = entry
             append_jsonl(out_f, entry)
             print(f" -> Pred: {res.get('activity')} [{res.get('parse_status')}] (Conf: {res.get('confidence')}, Runner-up: {res.get('runner_up', '-')})")
 
-    eval_report = evaluate_predictions(results, ground_truth)
+            if res.get("parse_status") != "ok":
+                consecutive_errors += 1
+                if consecutive_errors >= 3:
+                    print("\nStopping early after 3 consecutive errors (API quota/rate limit). Re-run with --resume to continue.", file=sys.stderr)
+                    break
+            else:
+                consecutive_errors = 0
+
+    ordered_results = [results_by_id[sid] for sid in sample_ids if sid in results_by_id]
+    eval_report = evaluate_predictions(ordered_results, ground_truth)
     write_json(EVALUATION_PATH, eval_report)
     print("\n" + "=" * 60)
     print("INFERENCE AND EVALUATION COMPLETE (V5)")
