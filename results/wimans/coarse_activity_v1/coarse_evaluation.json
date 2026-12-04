@@ -1,0 +1,55 @@
+{
+  "sample_count": 45,
+  "correct_predictions": 23,
+  "accuracy": 0.5111,
+  "macro_f1": 0.5169,
+  "parse_errors": 0,
+  "predictions_by_class": {
+    "static_limb": 16,
+    "locomotion": 11,
+    "posture": 18
+  },
+  "per_class_metrics": {
+    "static_limb": {
+      "support": 10,
+      "predicted": 16,
+      "true_positive": 8,
+      "precision": 0.5,
+      "recall": 0.8,
+      "f1": 0.6154
+    },
+    "locomotion": {
+      "support": 15,
+      "predicted": 11,
+      "true_positive": 6,
+      "precision": 0.5455,
+      "recall": 0.4,
+      "f1": 0.4615
+    },
+    "posture": {
+      "support": 20,
+      "predicted": 18,
+      "true_positive": 9,
+      "precision": 0.5,
+      "recall": 0.45,
+      "f1": 0.4737
+    }
+  },
+  "confusion_matrix": {
+    "static_limb": {
+      "static_limb": 8,
+      "locomotion": 0,
+      "posture": 2
+    },
+    "locomotion": {
+      "static_limb": 2,
+      "locomotion": 6,
+      "posture": 7
+    },
+    "posture": {
+      "static_limb": 6,
+      "locomotion": 5,
+      "posture": 9
+    }
+  }
+}
