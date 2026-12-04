@@ -1,0 +1,120 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{parskip}
+\sloppy
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{WiMANS: Physics-Guided Wi-Fi CSI Sensing with LLMs}}
+\author{Wi-Fi CSI Sensing Project (\texttt{wimans})}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+This report summarizes our Wi-Fi Channel State Information (CSI) sensing pipeline on the \textbf{WiMANS} dataset~\cite{wimans}. Our goal is to detect human presence, count users, and recognize human activities without cameras or wearable sensors, using physics-based RF signal processing~\cite{widar2,widar3} paired with structured Large Language Model (LLM) prompts~\cite{wichat}.
+
+All experiments follow a strict \textbf{group-disjoint} evaluation protocol (split file: \texttt{group\_disjoint\_80\_20.json} in \texttt{data/processed/splits/}): training quartiles and rules are computed only from training groups, with zero test leakage.
+
+\section{Dataset}
+WiMANS contains \textbf{11,286} Wi-Fi CSI recordings collected with a single $3 \times 3$ MIMO link (3 TX antennas, 3 RX antennas, 30 subcarriers) at $1000\text{ Hz}$ across three rooms (classroom, meeting room, empty room) and two Wi-Fi bands ($2.4\text{ GHz}$ and $5\text{ GHz}$):
+\begin{itemize}
+  \item \textbf{Person present ($1$--$5$ users):} $10,692$ samples ($94.74\%$) across 9 activities (\textit{nothing, walk, rotation, jump, wave, lie\_down, pick\_up, sit\_down, stand\_up}).
+  \item \textbf{Person absent ($0$ users):} $594$ empty-room samples ($5.26\%$).
+  \item \textbf{Group-disjoint split:} $9,009$ train ($8,514$ present / $495$ absent) and $2,277$ test ($2,178$ present / $99$ absent).
+\end{itemize}
+
+\section{Signal Processing Pipeline}
+Raw Wi-Fi CSI suffers from hardware timing/carrier phase offsets (TO/CFO), automatic gain control (AGC) jumps, and strong static reflections. In \texttt{src/preprocessing/csi\_physics.py}, we implemented single-link and multi-link techniques from \textbf{Widar2.0}~\cite{widar2} and \textbf{Widar3.0}~\cite{widar3}:
+
+\begin{enumerate}
+  \item \textbf{CSI-Ratio Phase Velocity:} Multiplying conjugate CSI across RX antenna pairs cancels TO/CFO offsets and exposes body-induced phase changes (\texttt{phase\_vel\_rms}).
+  \item \textbf{Conjugate Multiplication with By-Product Suppression (Widar2.0 Eq.~12):} Selecting the strongest RX antenna $k_0$, adjusting static amplitudes ($\beta, \gamma$), and applying a bandpass filter removes static DC clutter while suppressing mirrored Doppler ghosts.
+  \item \textbf{PCA-Denoised DFS Profile (Widar3.0 Sec.~5.1):} Applying complex SVD across subcarriers before Short-Time Fourier Transform (STFT) reduces uncorrelated noise and yields radial velocity in $\text{m/s}$.
+  \item \textbf{Segmented SAGE + Path Matching (Widar2.0 Sec.~3.2 \& 4.1):} Jointly estimating Time-of-Flight (ToF), Angle-of-Arrival (AoA), and Doppler Frequency Shift (DFS) in $0.1\text{ s}$ windows, then tracking the dominant path via dynamic programming and a Hampel outlier filter.
+  \item \textbf{Kalman Range Refinement (Widar2.0 Sec.~4.2):} A Rauch--Tung--Striebel (RTS) Kalman smoother fuses noisy ToF range with fine DFS velocity.
+  \item \textbf{BVP \& Outlier Detection (Widar3.0 Sec.~5.3 \& 6.4):} Includes a FISTA $L_1$ compressed-sensing BVP solver (for multi-link setups) and KNN local-density outlier detection.
+\end{enumerate}
+
+\section{Experimental Results (Unseen Test Splits)}
+Table~\ref{tab:results} summarizes all zero-leakage evaluations using \texttt{gemini-3.5-flash-lite} on unseen test groups.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Performance on unseen group-disjoint WiMANS test splits.}
+\label{tab:results}
+\begin{tabularx}{\textwidth}{@{}l X c c c@{}}
+\toprule
+\textbf{Task} & \textbf{Version / Method} & \textbf{Samples} & \textbf{Accuracy} & \textbf{F1} \\
+\midrule
+Binary Presence & \textbf{V0} (\texttt{phase\_vel\_rms} + clean prompt) & 60 & \textbf{98.33\%} (59/60) & \textbf{0.9831} \\
+Binary Presence & \textbf{V0} (all 99 absent + 99 present) & 198 & \textbf{96.97\%} (192/198) & \textbf{0.9694} \\
+\midrule
+3-Class User Count & \textbf{User Count V1} (\texttt{0}, \texttt{1}, \texttt{2+}) & 90 & \textbf{80.00\%} (72/90) & \textbf{0.7962} \\
+3-Class Coarse & \textbf{Coarse V1} (limb / loco / posture) & 45 & 51.11\% (23/45) & 0.5169 \\
+\midrule
+9-Class Activity & \textbf{V9 Unbiased} (complex phase + DFS) & 45 & 15.56\% (7/45) & 0.1392 \\
+9-Class Activity & \textbf{V10} (train-quartile symbolic) & 45 & 13.33\% (6/45) & 0.1225 \\
+9-Class Activity & \textbf{V11} (Widar3.0 PCA-DFS + SAGE) & 45 & 17.78\% (8/45) & 0.1598 \\
+9-Class Activity & \textbf{V12} (Widar2.0 single-link) & 45 & 15.56\% (7/45) & 0.1242 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Key Findings}
+\begin{itemize}
+  \item \textbf{Presence detection is highly reliable:} CFO-cancelled \texttt{phase\_vel\_rms} strongly separates empty rooms from occupied rooms ($F = 379.03$ on train). Cleaning noisy room-dependent metrics from the V0 prompt lifted unseen accuracy from $51.67\%$ to \textbf{98.33\%} (60 samples) and \textbf{96.97\%} (198 samples, $TP=95, TN=97, FP=2, FN=4$).
+  \item \textbf{User counting works well at coarse levels:} Separating \texttt{0}, \texttt{1}, and \texttt{2+} users reaches \textbf{80.00\%} accuracy ($F_1 = 0.9836$ for \texttt{0} users).
+  \item \textbf{9-class unseen activity is the main bottleneck:} All zero-leakage symbolic LLM runs (V9--V12) and a classical nearest-centroid baseline ($13.33\%$) plateau at $13$--$18\%$ on unseen groups 77 \& 92 (random baseline: $11.1\%$). Collapsing 3-second spectrograms into scalar quartiles with only 5 training examples per class loses time-frequency structure needed to generalize across unseen rooms and subjects.
+\end{itemize}
+
+\section{Limitations}
+\begin{itemize}
+  \item \textbf{Single Wi-Fi link geometry:} WiMANS uses one co-located $3\times 3$ MIMO link, whereas Widar3.0's 2D Body-coordinate Velocity Profile (BVP) requires $\ge 3$ spatially separated receivers~\cite{widar3}. As a result, only 1D radial DFS, ToF, and single-array AoA are available.
+  \item \textbf{Small calibration set for 9-class activity:} V9--V12 prompts were calibrated on only 45 training samples (5 per class across mixed rooms and bands), which is too small to capture cross-subject and cross-room variation.
+  \item \textbf{Loss of temporal structure:} Compressing 3-second spectrograms into scalar recording-level quartiles discards fine time-frequency patterns that sequence models (e.g., CNN-GRU) rely on~\cite{widar3}.
+  \item \textbf{Test-split band imbalance for empty rooms:} In \texttt{group\_disjoint\_80\_20.json}, all 99 unseen \texttt{0-user} samples are at $2.4\text{ GHz}$ in \texttt{meeting\_room}. V0 presence was therefore evaluated on matched $2.4\text{ GHz}$ data; $5\text{ GHz}$ empty-room generalization is untested in this split.
+  \item \textbf{Hardware and environment sensitivity:} Hardware AGC steps, room multipath, and user distance still affect signal amplitudes and phase noise across unseen domains.
+\end{itemize}
+
+\section{Conclusion}
+This work built and evaluated a standalone Wi-Fi CSI sensing pipeline on the WiMANS dataset under strict group-disjoint splits. Using CFO-cancelled CSI-ratio phase velocity (\texttt{phase\_vel\_rms}) with clean, train-calibrated LLM prompts achieves \textbf{98.33\%} (60 samples) and \textbf{96.97\%} (198 samples) accuracy on unseen binary presence detection, and \textbf{80.00\%} accuracy on 3-class user counting. By contrast, 9-class unseen activity recognition plateaus at $13$--$18\%$ across Widar2.0 and Widar3.0 scalar-summary prompts (V9--V12), showing that fine-grained cross-domain activity recognition requires sequence-level models (such as CNN-GRU) trained on larger multi-group splits rather than 45-sample scalar quartiles.
+
+\begin{thebibliography}{9}
+\bibitem{widar2}
+K.~Qian, C.~Wu, Y.~Zhang, G.~Zhang, Z.~Yang, and Y.~Liu,
+``Widar2.0: Passive human tracking with a single Wi-Fi link,''
+in \emph{Proc. ACM MobiSys}, 2018, pp. 350--361.
+
+\bibitem{widar3}
+Y.~Zhang, Y.~Zheng, K.~Qian, G.~Zhang, Y.~Liu, C.~Wu, and Z.~Yang,
+``Widar3.0: Zero-effort cross-domain gesture recognition with Wi-Fi,''
+\emph{IEEE Trans. Pattern Anal. Mach. Intell. (TPAMI)}, vol.~44, no.~11, pp. 8671--8688, Nov. 2022.
+
+\bibitem{wimans}
+WiMANS Dataset and Benchmark,
+``Wi-Fi-based Multi-user Activity Sensing,''
+arXiv preprint arXiv:2402.09430, 2024.
+
+\bibitem{wichat}
+H.~Zhang, Y.~Ren, H.~Yuan, J.~Zhang, and Y.~Shen,
+``Wi-Chat: Large Language Model Powered Wi-Fi Sensing,''
+ALOHA Lab, University of Hawaii at Manoa \& University of South Florida.
+
+\bibitem{carm}
+W.~Wang, A.~X.~Liu, M.~Shahzad, K.~Ling, and S.~Lu,
+``Understanding and modeling of WiFi signal based human activity recognition,''
+in \emph{Proc. ACM MobiCom}, 2015, pp. 65--76.
+\end{thebibliography}
+
+\end{document}
