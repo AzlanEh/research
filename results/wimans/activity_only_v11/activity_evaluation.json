@@ -1,0 +1,91 @@
+{
+  "sample_count": 45,
+  "correct_predictions": 8,
+  "accuracy": 0.1778,
+  "macro_f1": 0.1388,
+  "predictions_by_class": {
+    "wave": 4,
+    "rotation": 12,
+    "nothing": 10,
+    "walk": 8,
+    "jump": 3,
+    "sit_down": 1,
+    "stand_up": 1,
+    "pick_up": 4,
+    "lie_down": 2
+  },
+  "per_class_metrics": {
+    "nothing": {
+      "support": 5,
+      "predicted": 10,
+      "true_positive": 4,
+      "precision": 0.4,
+      "recall": 0.8,
+      "f1": 0.5333
+    },
+    "walk": {
+      "support": 5,
+      "predicted": 8,
+      "true_positive": 1,
+      "precision": 0.125,
+      "recall": 0.2,
+      "f1": 0.1538
+    },
+    "rotation": {
+      "support": 5,
+      "predicted": 12,
+      "true_positive": 1,
+      "precision": 0.0833,
+      "recall": 0.2,
+      "f1": 0.1176
+    },
+    "jump": {
+      "support": 5,
+      "predicted": 3,
+      "true_positive": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "wave": {
+      "support": 5,
+      "predicted": 4,
+      "true_positive": 2,
+      "precision": 0.5,
+      "recall": 0.4,
+      "f1": 0.4444
+    },
+    "lie_down": {
+      "support": 5,
+      "predicted": 2,
+      "true_positive": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "pick_up": {
+      "support": 5,
+      "predicted": 4,
+      "true_positive": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "sit_down": {
+      "support": 5,
+      "predicted": 1,
+      "true_positive": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "stand_up": {
+      "support": 5,
+      "predicted": 1,
+      "true_positive": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    }
+  }
+}
