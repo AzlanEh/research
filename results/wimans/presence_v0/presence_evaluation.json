@@ -1,0 +1,13 @@
+{
+  "sample_count": 60,
+  "correct_predictions": 59,
+  "accuracy": 0.9833,
+  "precision_present": 1.0,
+  "recall_present": 0.9667,
+  "f1_present": 0.9831,
+  "tp": 29,
+  "tn": 30,
+  "fp": 0,
+  "fn": 1,
+  "parse_errors": 0
+}
